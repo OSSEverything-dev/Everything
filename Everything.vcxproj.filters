@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{1680C80B-FF1E-EA4D-9817-CC12254F2E40}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ev">
+      <UniqueIdentifier>{62A4427E-54F3-2CA8-4088-D8F3C425B0D5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{BA03E055-4FA2-FCE3-8A1C-D348547D379C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\src">
+      <UniqueIdentifier>{06774E07-69C2-C306-E7BB-0412065BD416}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core">
+      <UniqueIdentifier>{99F9784B-941B-589F-E438-6735AD0DA2BC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\index">
+      <UniqueIdentifier>{8D80241D-9C5C-2BF7-C08B-7DC502AF840B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ipc">
+      <UniqueIdentifier>{1706C949-B073-2A97-3B2F-764830179CF3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\net">
+      <UniqueIdentifier>{7113461C-7BF3-1DA3-F973-EB1E8D8095DB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\search">
+      <UniqueIdentifier>{B38EC8AB-5B4B-C2D9-E93E-88F56D5A8B33}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\service">
+      <UniqueIdentifier>{2E11DA1D-DF09-9B7B-2F62-AFEEEA27195E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui">
+      <UniqueIdentifier>{4037911C-F592-0DAF-76A5-27B4EA10F16D}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\ev\app.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\cmdline.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\common.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\config.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\db_format_sort.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\db_format_write.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\diag.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\index.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\index_ntfs.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\ipc.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\net.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\resources.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\search.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\service.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\ui.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\util.h">
+      <Filter>Header Files\ev</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ev\ui_debug.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\app.cpp">
+      <Filter>Source Files\src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\cmdline.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\config.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\core_selftest.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\util.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\db.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\db_format_sort.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\db_format_write.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\index_selftest.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\indexer.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\mft.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\store.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\usn.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\volume.cpp">
+      <Filter>Source Files\index</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ipc\ipc_pipe.cpp">
+      <Filter>Source Files\ipc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ipc\ipc_protocol.cpp">
+      <Filter>Source Files\ipc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ipc\ipc_window.cpp">
+      <Filter>Source Files\ipc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\main.cpp">
+      <Filter>Source Files\src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\net\etp_server.cpp">
+      <Filter>Source Files\net</Filter>
+    </ClCompile>
+    <ClCompile Include="src\net\http_server.cpp">
+      <Filter>Source Files\net</Filter>
+    </ClCompile>
+    <ClCompile Include="src\net\net_common.cpp">
+      <Filter>Source Files\net</Filter>
+    </ClCompile>
+    <ClCompile Include="src\net\net_selftest.cpp">
+      <Filter>Source Files\net</Filter>
+    </ClCompile>
+    <ClCompile Include="src\search\export.cpp">
+      <Filter>Source Files\search</Filter>
+    </ClCompile>
+    <ClCompile Include="src\search\index_bridge.cpp">
+      <Filter>Source Files\search</Filter>
+    </ClCompile>
+    <ClCompile Include="src\search\matcher.cpp">
+      <Filter>Source Files\search</Filter>
+    </ClCompile>
+    <ClCompile Include="src\search\parser.cpp">
+      <Filter>Source Files\search</Filter>
+    </ClCompile>
+    <ClCompile Include="src\search\search.cpp">
+      <Filter>Source Files\search</Filter>
+    </ClCompile>
+    <ClCompile Include="src\search\sort.cpp">
+      <Filter>Source Files\search</Filter>
+    </ClCompile>
+    <ClCompile Include="src\service\service.cpp">
+      <Filter>Source Files\service</Filter>
+    </ClCompile>
+    <ClCompile Include="src\service\service_ipc.cpp">
+      <Filter>Source Files\service</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\dialogs.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\file_list_editor.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\main_window.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\menu.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\theme.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\tray.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\ui_config.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\ui_dump.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\ui_selftest.cpp">
+      <Filter>Source Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\index\bzip2_dec.cpp" />
+    <ClCompile Include="src\search\regex_engine.cpp" />
+    <ClCompile Include="src\ui\preview.cpp" />
+    <ClCompile Include="src\ui\ui_debug.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="res\Everything.rc" />
+  </ItemGroup>
+</Project>
