@@ -298,6 +298,10 @@ namespace {
 
 std::vector<MainWindow*> g_pMainWindows;
 
+// True while MainWindow::RunMessageLoop is pumping messages. Windows destroyed
+// before the loop starts (self-tests) must not post WM_QUIT into the queue.
+bool g_bMessageLoopRunning = false;
+
 CommandHost g_CommandHost;
 
 constexpr int kCmdFocusSearch = 40500;
@@ -2360,7 +2364,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wparam, LPARAM lparam)
 		return 0;
 	case WM_CLOSE:
 		UiTrace("WM_CLOSE received");
-		if (m_bAutoDestroy || m_bQuitOnClose) {
+		// The title bar X (and anything routed through WM_CLOSE) exits the
+		// process unless "Run in background" is enabled and the tray icon can
+		// bring the window back.
+		if (m_bAutoDestroy || m_bQuitOnClose || !m_bTrayIconAvailable) {
 			::DestroyWindow(m_hWnd);
 			return 0;
 		}
@@ -2620,6 +2627,10 @@ void MainWindow::ApplySettingsToUi()
 
 void MainWindow::ApplyOptionsChanges()
 {
+	// Keep the close button behaviour in sync with "Run in background" and the
+	// tray icon: closing only hides when both are enabled.
+	SetQuitOnClose(!(m_Settings.run_in_background && m_Settings.show_tray_icon));
+	SetTrayIconVisible(m_Settings.show_tray_icon);
 	RecreateFont();
 	ApplySettingsToUi();
 	RebuildAccelerators();
@@ -2859,7 +2870,10 @@ void MainWindow::OnDestroy()
 	if (g_pWindowDestroyCallback) {
 		g_pWindowDestroyCallback(this);
 	}
-	if (m_bQuitOnClose) {
+	// The process lives as long as at least one search window exists. A window
+	// that hides on close is never destroyed, so "Run in background" still
+	// keeps Everything running.
+	if (g_pMainWindows.empty() && g_bMessageLoopRunning) {
 		::PostQuitMessage(0);
 	}
 }
@@ -3602,9 +3616,13 @@ void MainWindow::OnCommand(int id, int code, HWND control)
 		return;
 
 	case IDM_FILE_CLOSE:
-		// Route through WM_CLOSE so "close" hides to the tray when the app is
-		// running in the background instead of destroying the window.
-		::PostMessageW(m_hWnd, WM_CLOSE, 0, 0);
+		// Explicit "close window" (Ctrl+W) always hides to the tray and keeps
+		// the process alive; the title bar X is what exits.
+		if (m_bTrayIconAvailable && m_Settings.show_tray_icon) {
+			::ShowWindow(m_hWnd, SW_HIDE);
+		} else {
+			::DestroyWindow(m_hWnd);
+		}
 		return;
 	case IDM_FILE_CLOSE_FILE_LIST:
 
@@ -6327,6 +6345,7 @@ void MainWindow::ToggleVisible()
 
 int MainWindow::RunMessageLoop()
 {
+	g_bMessageLoopRunning = true;
 	MSG msg{};
 	while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
 
@@ -6361,6 +6380,7 @@ int MainWindow::RunMessageLoop()
 		::TranslateMessage(&msg);
 		::DispatchMessageW(&msg);
 	}
+	g_bMessageLoopRunning = false;
 	return static_cast<int>(msg.wParam);
 }
 

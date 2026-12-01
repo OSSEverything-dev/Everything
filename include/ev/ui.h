@@ -515,7 +515,9 @@ struct Settings {
 	bool single_click_tray = false;
 	bool minimize_to_tray = false;
 	bool allow_multiple_windows_from_tray = false;
-	bool run_in_background = true;
+	// Off by default so closing the search window exits the process; enabling
+	// this keeps Everything running (hiding the window to the tray on close).
+	bool run_in_background = false;
 	bool allow_multiple_windows = false;
 	bool select_search_on_mouse_click = true;
 	bool focus_search_on_activate = false;
@@ -894,6 +896,9 @@ class MainWindow {
 	void ToggleVisible();
 
 	void SetQuitOnClose(bool quit) { m_bQuitOnClose = quit; }
+	// True once the tray icon was created successfully: only then may a window
+	// hide on close, otherwise it would be unrecoverable.
+	void SetTrayIconAvailable(bool available) { m_bTrayIconAvailable = available; }
 
 	void SetIndexBuiltFlag(std::atomic<bool>* flag) { m_pIndexBuilt = flag; }
 
@@ -1033,6 +1038,7 @@ class MainWindow {
 	bool m_bSearchPending = false;
 	bool m_bSuppressChange = false;
 	bool m_bQuitOnClose = true;
+	bool m_bTrayIconAvailable = false;
 	std::atomic<bool>* m_pIndexBuilt = nullptr;
 	bool m_bCreating = false;
 	bool m_bPersistEnabled = true;
@@ -1231,6 +1237,10 @@ class TrayIcon {
 
 bool DispatchTrayNotificationMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
 									 LRESULT* result);
+
+// Show or hide the tray icon at runtime (Options can toggle it without a
+// restart). Does nothing when no tray icon was created.
+void SetTrayIconVisible(bool visible);
 
 bool DumpMenuJson(HMENU menu, const std::wstring& path);
 

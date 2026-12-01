@@ -1244,7 +1244,8 @@ class CopyDataHost final : public ev::ipc::ICopyDataHost {
 			return sizeof(void*) == 8 ? 2 : 1;
 		case ev::ipc::kIpcExit:
 			if (m_pWindow && m_pWindow->Hwnd()) {
-				::PostMessageW(m_pWindow->Hwnd(), WM_CLOSE, 0, 0);
+				// Exit must quit even when the app is running in the background.
+				::PostMessageW(m_pWindow->Hwnd(), WM_COMMAND, ev::ui::IDM_FILE_EXIT, 0);
 			}
 			return 1;
 		case ev::ipc::kIpcIsNtfsDriveIndexed: {
@@ -1355,7 +1356,8 @@ bool ExecuteForwardedCommandLine(ev::ui::MainWindow* window, const std::wstring&
 	switch (cmd.m_Kind) {
 	case ForwardedCommandKind::kExit:
 		if (window->Hwnd()) {
-			::PostMessageW(window->Hwnd(), WM_CLOSE, 0, 0);
+			// Exit must quit even when the app is running in the background.
+			::PostMessageW(window->Hwnd(), WM_COMMAND, ev::ui::IDM_FILE_EXIT, 0);
 		}
 		return true;
 	case ForwardedCommandKind::kSelect:
@@ -4021,7 +4023,9 @@ int Run(HINSTANCE instance, wchar_t* cmd_line, int show_cmd)
 	if (command_line.Has(core::SwitchId::Exit) || command_line.Has(core::SwitchId::Quit)) {
 		const std::wstring class_name = ui::FormatMainWindowClassName(config.instance_name);
 		if (HWND existing = ::FindWindowW(class_name.c_str(), nullptr)) {
-			::PostMessageW(existing, WM_CLOSE, 0, 0);
+			// Route through File > Exit: WM_CLOSE only hides the window when
+			// "Run in background" is enabled, which would not quit the process.
+			::PostMessageW(existing, WM_COMMAND, ev::ui::IDM_FILE_EXIT, 0);
 		}
 		return 0;
 	}
@@ -4425,8 +4429,8 @@ int Run(HINSTANCE instance, wchar_t* cmd_line, int show_cmd)
 		window.SetOpenFileListPath(wstrFileListPath);
 	}
 	window.SetIndexBuiltFlag(&g_ui_refresh_allowed);
-	// With "Run in background" (and a tray icon to restore the window from),
-	// closing the search window hides it instead of exiting the process.
+	// Closing the search window exits the process unless "Run in background" is
+	// enabled (and there is a tray icon to restore the window from).
 	const bool hide_on_close = settings.run_in_background && settings.show_tray_icon;
 	window.SetQuitOnClose(!hide_on_close);
 
@@ -4969,6 +4973,11 @@ int Run(HINSTANCE instance, wchar_t* cmd_line, int show_cmd)
 	EV_LOG_INFO(L"create tray");
 	if (bTrayCreated) {
 		tray_icon.SetCopyDataHost(&copy_data_host);
+		window.SetTrayIconAvailable(true);
+	} else if (hide_on_close) {
+		// Without a tray icon a hidden window could never be restored: keep the
+		// close button exiting the process instead of hiding into nowhere.
+		window.SetQuitOnClose(true);
 	}
 
 	std::atomic<bool> monitor_stop{false};

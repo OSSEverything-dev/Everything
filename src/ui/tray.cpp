@@ -319,6 +319,13 @@ bool DispatchTrayNotificationMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM 
 	return true;
 }
 
+void SetTrayIconVisible(bool visible)
+{
+	if (s_pTrayInstance) {
+		s_pTrayInstance->Show(visible);
+	}
+}
+
 LRESULT TrayIcon::HandleForwardedMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
 	return HandleMessage(hwnd, msg, wparam, lparam);
