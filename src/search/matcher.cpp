@@ -1762,6 +1762,9 @@ bool Matcher::Match(const FileEntry& entry) const
 		case NumericField::NameLength:
 			value = entry.name.size();
 			break;
+		case NumericField::PathLength:
+			value = entry.path.size() + (entry.path.empty() ? 0 : 1) + entry.name.size();
+			break;
 		case NumericField::Depth:
 		case NumericField::Parents:
 			value = entry.path.empty() ? 0 : 1;
@@ -1946,14 +1949,10 @@ bool Matcher::Match(const FileEntry& entry) const
 			}
 			case StructField::Root: {
 
-				struct_ok = entry.is_folder
-					&& entry.path.empty()
-					&& entry.name.size() == 2
-					&& entry.name[1] == L':'
-					&& ((entry.name[0] >= L'A'
-					&& entry.name[0] <= L'Z')
-					|| (entry.name[0] >= L'a'
-					&& entry.name[0] <= L'z'));
+				struct_ok = entry.is_folder && entry.name.size() == 2 &&
+							entry.name[1] == L':' &&
+							((entry.name[0] >= L'A' && entry.name[0] <= L'Z') ||
+							 (entry.name[0] >= L'a' && entry.name[0] <= L'z'));
 				break;
 			}
 			default:

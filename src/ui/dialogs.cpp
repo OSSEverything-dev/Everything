@@ -7219,6 +7219,7 @@ INT_PTR CALLBACK InputProc(HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 struct AdvancedContext {
 	std::wstring* m_pValue = nullptr;
 	HWND m_hPage = nullptr;
+	const Settings* m_pSettings = nullptr;
 };
 
 const PageControlEntryOld kAdvancedCoreControls[] = {
@@ -7599,9 +7600,20 @@ INT_PTR CALLBACK AdvancedPageProc(HWND dlg, UINT msg, WPARAM wparam, LPARAM lpar
 	return FALSE;
 }
 
+struct AdvancedDateRange {
+	bool m_bMinEnabled = false;
+	bool m_bMaxEnabled = false;
+	SYSTEMTIME m_Min{};
+	SYSTEMTIME m_Max{};
+};
+
 struct AdvancedFields {
 	std::wstring m_wstrAllWords, m_wstrExactPhrase, m_wstrAnyWords, m_wstrNoneWords, m_wstrInFile;
 	bool m_bAllCase = false, m_bAllWhole = false, m_bAllDiacritics = false;
+	bool m_bExactCase = false, m_bExactWhole = false, m_bExactDiacritics = false;
+	bool m_bAnyCase = false, m_bAnyWhole = false, m_bAnyDiacritics = false;
+	bool m_bNoneCase = false, m_bNoneWhole = false, m_bNoneDiacritics = false;
+	bool m_bInFileCase = false, m_bInFileWhole = false, m_bInFileDiacritics = false;
 	std::wstring m_wstrLocated;
 	bool m_bIncludeSubfolders = false;
 	std::wstring m_wstrExtension;
@@ -7609,101 +7621,332 @@ struct AdvancedFields {
 	std::wstring m_wstrSizeMin, m_wstrSizeMax;
 	std::wstring m_wstrSizeMinUnit, m_wstrSizeMaxUnit;
 	bool m_bAttributeArchive = false;
+	bool m_bAttributeCompressed = false;
+	bool m_bAttributeDirectory = false;
+	bool m_bAttributeEncrypted = false;
+	bool m_bAttributeHidden = false;
+	bool m_bAttributeNotContentIndexed = false;
+	bool m_bAttributeReparsePoint = false;
+	bool m_bAttributeNormal = false;
+	bool m_bAttributeOffline = false;
+	bool m_bAttributeSparse = false;
+	bool m_bAttributeReadOnly = false;
+	bool m_bAttributeSystem = false;
+	bool m_bAttributeTemporary = false;
+	bool m_bAttributeDevice = false;
+	std::wstring m_wstrRegex;
+	bool m_bRegexCase = false;
+	std::wstring m_wstrLengthMin, m_wstrLengthMax;
+	bool m_bLengthIncludePath = false;
+	std::wstring m_wstrDepthMin, m_wstrDepthMax;
+	std::wstring m_wstrChildName;
+	bool m_bChildCase = false, m_bChildWhole = false, m_bChildDiacritics = false;
+	std::wstring m_wstrChildCountMin, m_wstrChildCountMax;
+	std::wstring m_wstrChildFileMin, m_wstrChildFileMax;
+	std::wstring m_wstrChildFolderMin, m_wstrChildFolderMax;
+	std::wstring m_wstrRunCountMin, m_wstrRunCountMax;
+	AdvancedDateRange m_DateModified;
+	AdvancedDateRange m_DateCreated;
+	AdvancedDateRange m_DateAccessed;
+	AdvancedDateRange m_DateRecentlyChanged;
+	AdvancedDateRange m_DateRun;
+	bool m_bDupeName = false;
+	bool m_bDupeSize = false;
+	bool m_bDupeDateModified = false;
+	bool m_bDupeDateCreated = false;
+	bool m_bDupeDateAccessed = false;
+	bool m_bDupeAttributes = false;
+	std::wstring m_wstrFileListNames;
+	bool m_bFileListCase = false, m_bFileListWhole = false, m_bFileListDiacritics = false;
+	std::wstring m_wstrFileListFilename;
+	std::wstring m_wstrFilterSearch;
 	std::wstring m_wstrAdditional;
 	int m_nContentTypeIndex = 0;
 	int m_nTypeIndex = 0;
 };
 
+namespace {
+
+std::wstring AdvancedTrim(const std::wstring& text)
+{
+	const size_t first = text.find_first_not_of(L" \t\r\n");
+	if (first == std::wstring::npos) return std::wstring();
+	const size_t last = text.find_last_not_of(L" \t\r\n");
+	return text.substr(first, last - first + 1);
+}
+
+std::wstring AdvancedQuote(const std::wstring& value, bool force)
+{
+	if (value.empty()) return value;
+	if (!force && value.find_first_of(L" \t") == std::wstring::npos) return value;
+	std::wstring out = L"\"";
+	for (wchar_t ch : value) {
+		if (ch == L'"') {
+			out += L"#34";
+		} else {
+			out += ch;
+		}
+	}
+	out += L'"';
+	return out;
+}
+
+std::wstring AdvancedOrWords(const std::wstring& value)
+{
+	std::wstring out;
+	size_t pos = 0;
+	while (pos < value.size()) {
+		while (pos < value.size() && iswspace(value[pos])) ++pos;
+		if (pos >= value.size()) break;
+		size_t end = pos;
+		while (end < value.size() && !iswspace(value[end])) ++end;
+		if (!out.empty()) out += L'|';
+		out.append(value, pos, end - pos);
+		pos = end;
+	}
+	return out;
+}
+
+std::wstring AdvancedNotWords(const std::wstring& value)
+{
+	std::wstring out;
+	size_t pos = 0;
+	while (pos < value.size()) {
+		while (pos < value.size() && iswspace(value[pos])) ++pos;
+		if (pos >= value.size()) break;
+		size_t end = pos;
+		while (end < value.size() && !iswspace(value[end])) ++end;
+		if (!out.empty()) out += L' ';
+		out += L'!';
+		out.append(value, pos, end - pos);
+		pos = end;
+	}
+	return out;
+}
+
+std::wstring AdvancedFormatDate(const SYSTEMTIME& value)
+{
+	wchar_t buffer[32] = {};
+	std::swprintf(buffer, std::size(buffer), L"%04u-%02u-%02u", value.wYear, value.wMonth,
+				  value.wDay);
+	return buffer;
+}
+
+std::wstring AdvancedNumberRange(const wchar_t* function, const std::wstring& minimum,
+								 const std::wstring& maximum)
+{
+	const std::wstring min_value = AdvancedTrim(minimum);
+	const std::wstring max_value = AdvancedTrim(maximum);
+	if (min_value.empty() && max_value.empty()) return std::wstring();
+	std::wstring out = function;
+	out += L':';
+	if (!min_value.empty() && !max_value.empty()) {
+		out += min_value;
+		out += L"..";
+		out += max_value;
+	} else if (!min_value.empty()) {
+		out += L">=";
+		out += min_value;
+	} else {
+		out += L"<=";
+		out += max_value;
+	}
+	return out;
+}
+
+std::wstring AdvancedDateToken(const wchar_t* function, const AdvancedDateRange& range)
+{
+	if (!range.m_bMinEnabled && !range.m_bMaxEnabled) return std::wstring();
+	std::wstring out = function;
+	out += L':';
+	if (range.m_bMinEnabled && range.m_bMaxEnabled) {
+		out += AdvancedFormatDate(range.m_Min);
+		out += L"..";
+		out += AdvancedFormatDate(range.m_Max);
+	} else if (range.m_bMinEnabled) {
+		out += L">=";
+		out += AdvancedFormatDate(range.m_Min);
+	} else {
+		out += L"<=";
+		out += AdvancedFormatDate(range.m_Max);
+	}
+	return out;
+}
+
+} // namespace
+
 std::wstring ComposeAdvanced(const AdvancedFields& f)
 {
 	std::wstring text;
-	const auto append = [&text](const std::wstring& token) {
-		if (token.empty()) {
-			return;
+	struct ModifierState {
+		bool case_sensitive = false;
+		bool whole_word = false;
+		bool diacritics = false;
+	} state;
+
+	// Everything modifiers change the global matching mode, so emit an explicit
+	// on/off prefix whenever a field group needs a different mode than the
+	// previous group.
+	const auto take_modifiers = [&state](bool match_case, bool whole, bool diacritics) {
+		std::wstring prefix;
+		if (match_case != state.case_sensitive) {
+			prefix += match_case ? L"case:" : L"nocase:";
+			state.case_sensitive = match_case;
 		}
+		if (whole != state.whole_word) {
+			prefix += whole ? L"wholeword:" : L"nowholeword:";
+			state.whole_word = whole;
+		}
+		if (diacritics != state.diacritics) {
+			prefix += diacritics ? L"diacritics:" : L"nodiacritics:";
+			state.diacritics = diacritics;
+		}
+		return prefix;
+	};
+	const auto append = [&text](const std::wstring& token) {
+		if (token.empty()) return;
 		text += token;
 		text += L' ';
 	};
-	const auto group_token = [&](const std::wstring& value, bool match_case, bool whole,
-								 bool diacritics) {
-		if (value.empty()) {
-			return std::wstring();
-		}
-		std::wstring token;
-		if (match_case) {
-			token += L"case:";
-		}
-		if (whole) {
-			token += L"wholeword:";
-		}
-		if (diacritics) {
-			token += L"diacritics:";
-		}
-		token += value;
-		return token;
-	};
-	append(group_token(f.m_wstrAllWords, f.m_bAllCase, f.m_bAllWhole, f.m_bAllDiacritics));
-	append(group_token(f.m_wstrExactPhrase, false, false, false));
-	append(group_token(f.m_wstrAnyWords, false, false, false));
+
+	if (!f.m_wstrFilterSearch.empty()) append(f.m_wstrFilterSearch);
+	if (!f.m_wstrAllWords.empty()) {
+		append(take_modifiers(f.m_bAllCase, f.m_bAllWhole, f.m_bAllDiacritics) +
+			   f.m_wstrAllWords);
+	}
+	if (!f.m_wstrExactPhrase.empty()) {
+		append(take_modifiers(f.m_bExactCase, f.m_bExactWhole, f.m_bExactDiacritics) +
+			   AdvancedQuote(f.m_wstrExactPhrase, false));
+	}
+	if (!f.m_wstrAnyWords.empty()) {
+		append(take_modifiers(f.m_bAnyCase, f.m_bAnyWhole, f.m_bAnyDiacritics) +
+			   AdvancedOrWords(f.m_wstrAnyWords));
+	}
 	if (!f.m_wstrNoneWords.empty()) {
-		append(L"!" + f.m_wstrNoneWords);
+		append(take_modifiers(f.m_bNoneCase, f.m_bNoneWhole, f.m_bNoneDiacritics) +
+			   AdvancedNotWords(f.m_wstrNoneWords));
 	}
 	if (!f.m_wstrExtension.empty()) {
-		append(L"ext:" + f.m_wstrExtension);
+		append(take_modifiers(f.m_bExtCase, false, f.m_bExtDiacritics) + L"ext:" +
+			   AdvancedQuote(f.m_wstrExtension, false));
 	}
 
-	if (!f.m_wstrSizeMin.empty()) {
-		std::wstring unit = f.m_wstrSizeMinUnit;
-		for (auto& ch : unit) {
-			ch = static_cast<wchar_t>(::towlower(ch));
+	const auto size_token = [](const std::wstring& value, const std::wstring& unit,
+							   bool minimum) -> std::wstring {
+		const std::wstring trimmed = AdvancedTrim(value);
+		if (trimmed.empty()) return std::wstring();
+		std::wstring suffix = unit;
+		for (wchar_t& ch : suffix) {
+			ch = static_cast<wchar_t>(::towlower(static_cast<wint_t>(ch)));
 		}
-		if (unit == L"bytes") {
-			unit.clear();
-		}
-		append(L"size:>=" + f.m_wstrSizeMin + unit);
-	}
-	if (!f.m_wstrSizeMax.empty()) {
-		std::wstring unit = f.m_wstrSizeMaxUnit;
-		for (auto& ch : unit) {
-			ch = static_cast<wchar_t>(::towlower(ch));
-		}
-		if (unit == L"bytes") {
-			unit.clear();
-		}
-		append(L"size:<=" + f.m_wstrSizeMax + unit);
-	}
-	if (f.m_nTypeIndex == 3) {
+		if (suffix == L"bytes") suffix.clear();
+		return std::wstring(L"size:") + (minimum ? L">=" : L"<=") + trimmed + suffix;
+	};
+	append(size_token(f.m_wstrSizeMin, f.m_wstrSizeMinUnit, true));
+	append(size_token(f.m_wstrSizeMax, f.m_wstrSizeMaxUnit, false));
+
+	switch (f.m_nTypeIndex) {
+	case 1:
+		append(L"file:");
+		break;
+	case 2:
+		append(L"ext:");
+		break;
+	case 3:
 		append(L"folder:");
-	}
-	if (f.m_nTypeIndex == 4) {
+		break;
+	case 4:
 		append(L"empty:");
+		break;
+	case 5:
+		append(L"root:");
+		break;
+	default:
+		break;
 	}
+
 	if (!f.m_wstrInFile.empty()) {
 		static const wchar_t* const kContentPrefix[] = {
 			L"content:", L"ansicontent:", L"utf8content:", L"utf16content:", L"utf16becontent:"};
 		const int index =
 			(f.m_nContentTypeIndex >= 0 && f.m_nContentTypeIndex < 5) ? f.m_nContentTypeIndex : 0;
-		append(std::wstring(kContentPrefix[index]) + f.m_wstrInFile);
+		append(take_modifiers(f.m_bInFileCase, f.m_bInFileWhole, f.m_bInFileDiacritics) +
+			   kContentPrefix[index] + AdvancedQuote(f.m_wstrInFile, false));
 	}
+
 	if (!f.m_wstrLocated.empty()) {
+		std::wstring path = AdvancedTrim(f.m_wstrLocated);
+		while (path.size() > 1 && (path.back() == L'\\' || path.back() == L'/')) {
+			path.pop_back();
+		}
 		if (f.m_bIncludeSubfolders) {
-			std::wstring path = f.m_wstrLocated;
-			while (!path.empty() && (path.back() == L'\\' || path.back() == L'/')) {
-				path.pop_back();
-			}
-			append(L"parent:" + path);
+			// A path restricted with path: includes subfolders; a quoted trailing
+			// backslash is parsed as an escaped quote and matches nothing.
+			append(L"path:" + AdvancedQuote(path, false));
 		} else {
-			std::wstring path = f.m_wstrLocated;
-			if (path.back() != L'\\') {
-				path += L'\\';
-			}
-			append(path);
+			append(L"parent:" + AdvancedQuote(path, false));
 		}
 	}
 
-	if (f.m_bAttributeArchive) {
-		append(L"attrib:A");
+	{
+		std::wstring attributes;
+		if (f.m_bAttributeArchive) attributes += L'A';
+		if (f.m_bAttributeCompressed) attributes += L'C';
+		if (f.m_bAttributeDirectory) attributes += L'D';
+		if (f.m_bAttributeEncrypted) attributes += L'E';
+		if (f.m_bAttributeHidden) attributes += L'H';
+		if (f.m_bAttributeNotContentIndexed) attributes += L'I';
+		if (f.m_bAttributeReparsePoint) attributes += L'L';
+		if (f.m_bAttributeNormal) attributes += L'N';
+		if (f.m_bAttributeOffline) attributes += L'O';
+		if (f.m_bAttributeSparse) attributes += L'P';
+		if (f.m_bAttributeReadOnly) attributes += L'R';
+		if (f.m_bAttributeSystem) attributes += L'S';
+		if (f.m_bAttributeTemporary) attributes += L'T';
+		if (f.m_bAttributeDevice) attributes += L'V';
+		if (!attributes.empty()) append(L"attrib:" + attributes);
 	}
+
+	if (!f.m_wstrRegex.empty()) {
+		append(take_modifiers(f.m_bRegexCase, false, false) + L"regex:" +
+			   AdvancedQuote(f.m_wstrRegex, false));
+	}
+
+	append(AdvancedNumberRange(f.m_bLengthIncludePath ? L"pathlen" : L"len",
+							   f.m_wstrLengthMin, f.m_wstrLengthMax));
+	append(AdvancedNumberRange(L"depth", f.m_wstrDepthMin, f.m_wstrDepthMax));
+
+	if (!f.m_wstrChildName.empty()) {
+		append(take_modifiers(f.m_bChildCase, f.m_bChildWhole, f.m_bChildDiacritics) +
+			   L"child:" + AdvancedQuote(f.m_wstrChildName, false));
+	}
+	append(AdvancedNumberRange(L"childcount", f.m_wstrChildCountMin, f.m_wstrChildCountMax));
+	append(AdvancedNumberRange(L"childfilecount", f.m_wstrChildFileMin, f.m_wstrChildFileMax));
+	append(AdvancedNumberRange(L"childfoldercount", f.m_wstrChildFolderMin,
+							   f.m_wstrChildFolderMax));
+	append(AdvancedNumberRange(L"runcount", f.m_wstrRunCountMin, f.m_wstrRunCountMax));
+	append(AdvancedDateToken(L"dm", f.m_DateModified));
+	append(AdvancedDateToken(L"dc", f.m_DateCreated));
+	append(AdvancedDateToken(L"da", f.m_DateAccessed));
+	append(AdvancedDateToken(L"rc", f.m_DateRecentlyChanged));
+	append(AdvancedDateToken(L"dr", f.m_DateRun));
+
+	if (f.m_bDupeName) append(L"dupe:");
+	if (f.m_bDupeSize) append(L"sizedupe:");
+	if (f.m_bDupeDateModified) append(L"dmdupe:");
+	if (f.m_bDupeDateCreated) append(L"dcdupe:");
+	if (f.m_bDupeDateAccessed) append(L"dadupe:");
+	if (f.m_bDupeAttributes) append(L"attribdupe:");
+
+	if (!f.m_wstrFileListNames.empty()) {
+		append(take_modifiers(f.m_bFileListCase, f.m_bFileListWhole, f.m_bFileListDiacritics) +
+			   L"filelist:" + AdvancedQuote(f.m_wstrFileListNames, false));
+	}
+	if (!f.m_wstrFileListFilename.empty()) {
+		append(take_modifiers(f.m_bFileListCase, f.m_bFileListWhole, f.m_bFileListDiacritics) +
+			   L"filelistfilename:" + AdvancedQuote(f.m_wstrFileListFilename, false));
+	}
+
 	if (!f.m_wstrAdditional.empty()) {
 		text += f.m_wstrAdditional;
 		text += L' ';
@@ -8147,90 +8390,135 @@ INT_PTR CALLBACK AdvancedProc(HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 		if (id == IDOK) {
 			if (ctx && ctx->m_pValue) {
 				HWND page = ctx->m_hPage ? ctx->m_hPage : dlg;
+				const auto get_text = [page](int id) {
+					wchar_t buffer[2048] = {};
+					const int count =
+						::GetDlgItemTextW(page, id, buffer, static_cast<int>(std::size(buffer)));
+					return std::wstring(buffer, static_cast<size_t>(count > 0 ? count : 0));
+				};
+				const auto get_check = [page](int id) {
+					return ::IsDlgButtonChecked(page, id) == BST_CHECKED;
+				};
+				const auto get_combo = [page](int id) {
+					const int index =
+						static_cast<int>(::SendDlgItemMessageW(page, id, CB_GETCURSEL, 0, 0));
+					return index < 0 ? 0 : index;
+				};
+				const auto get_date = [page](int id, AdvancedDateRange* range, bool minimum) {
+					if (!range) return;
+					SYSTEMTIME value{};
+					if (::SendDlgItemMessageW(page, id, DTM_GETSYSTEMTIME, 0,
+											  reinterpret_cast<LPARAM>(&value)) == GDT_VALID) {
+						if (minimum) {
+							range->m_bMinEnabled = true;
+							range->m_Min = value;
+						} else {
+							range->m_bMaxEnabled = true;
+							range->m_Max = value;
+						}
+					}
+				};
+
 				AdvancedFields fields;
-				fields.m_wstrAllWords = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1004, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_bAllCase = ::IsDlgButtonChecked(page, 1005) == BST_CHECKED;
-				fields.m_bAllWhole = ::IsDlgButtonChecked(page, 1007) == BST_CHECKED;
-				fields.m_bAllDiacritics = ::IsDlgButtonChecked(page, 1006) == BST_CHECKED;
-				fields.m_wstrExactPhrase = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1009, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrAnyWords = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1014, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrNoneWords = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1019, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrInFile = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1025, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrLocated = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1032, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_bIncludeSubfolders = ::IsDlgButtonChecked(page, 1034) == BST_CHECKED;
-				fields.m_wstrExtension = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1059, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_bExtCase = ::IsDlgButtonChecked(page, 1060) == BST_CHECKED;
-				fields.m_bExtDiacritics = ::IsDlgButtonChecked(page, 1061) == BST_CHECKED;
-				fields.m_wstrSizeMin = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1063, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrSizeMinUnit = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1064, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrSizeMax = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1066, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_wstrSizeMaxUnit = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1067, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
-				fields.m_bAttributeArchive = ::IsDlgButtonChecked(page, 1070) == BST_CHECKED;
-				fields.m_nContentTypeIndex =
-					static_cast<int>(::SendDlgItemMessageW(page, 1030, CB_GETCURSEL, 0, 0));
-				fields.m_nTypeIndex =
-					static_cast<int>(::SendDlgItemMessageW(page, 1055, CB_GETCURSEL, 0, 0));
-				fields.m_wstrAdditional = ([&] {
-					wchar_t gdt_b[2048] = {};
-					const int gdt_n =
-						::GetDlgItemTextW(page, 1141, gdt_b, static_cast<int>(std::size(gdt_b)));
-					return std::wstring(gdt_b, static_cast<size_t>(gdt_n > 0 ? gdt_n : 0));
-				}());
+				fields.m_wstrAllWords = get_text(1004);
+				fields.m_bAllCase = get_check(1005);
+				fields.m_bAllWhole = get_check(1007);
+				fields.m_bAllDiacritics = get_check(1006);
+				fields.m_wstrExactPhrase = get_text(1009);
+				fields.m_bExactCase = get_check(1010);
+				fields.m_bExactWhole = get_check(1012);
+				fields.m_bExactDiacritics = get_check(1011);
+				fields.m_wstrAnyWords = get_text(1014);
+				fields.m_bAnyCase = get_check(1015);
+				fields.m_bAnyWhole = get_check(1017);
+				fields.m_bAnyDiacritics = get_check(1016);
+				fields.m_wstrNoneWords = get_text(1019);
+				fields.m_bNoneCase = get_check(1020);
+				fields.m_bNoneWhole = get_check(1022);
+				fields.m_bNoneDiacritics = get_check(1021);
+				fields.m_wstrInFile = get_text(1025);
+				fields.m_bInFileCase = get_check(1026);
+				fields.m_bInFileWhole = get_check(1028);
+				fields.m_bInFileDiacritics = get_check(1027);
+				fields.m_nContentTypeIndex = get_combo(1030);
+				fields.m_wstrLocated = get_text(1032);
+				fields.m_bIncludeSubfolders = get_check(1034);
+				fields.m_wstrExtension = get_text(1059);
+				fields.m_bExtCase = get_check(1060);
+				fields.m_bExtDiacritics = get_check(1061);
+				fields.m_wstrSizeMin = get_text(1063);
+				fields.m_wstrSizeMinUnit = get_text(1064);
+				fields.m_wstrSizeMax = get_text(1066);
+				fields.m_wstrSizeMaxUnit = get_text(1067);
+				fields.m_bAttributeArchive = get_check(1070);
+				fields.m_bAttributeCompressed = get_check(1071);
+				fields.m_bAttributeDirectory = get_check(1072);
+				fields.m_bAttributeEncrypted = get_check(1073);
+				fields.m_bAttributeHidden = get_check(1074);
+				fields.m_bAttributeNotContentIndexed = get_check(1075);
+				fields.m_bAttributeReparsePoint = get_check(1076);
+				fields.m_bAttributeNormal = get_check(1077);
+				fields.m_bAttributeOffline = get_check(1078);
+				fields.m_bAttributeSparse = get_check(1079);
+				fields.m_bAttributeReadOnly = get_check(1080);
+				fields.m_bAttributeSystem = get_check(1081);
+				fields.m_bAttributeTemporary = get_check(1082);
+				fields.m_bAttributeDevice = get_check(1083);
+				fields.m_wstrRegex = get_text(1086);
+				fields.m_bRegexCase = get_check(1087);
+				fields.m_wstrLengthMin = get_text(1089);
+				fields.m_wstrLengthMax = get_text(1091);
+				fields.m_bLengthIncludePath = get_check(1092);
+				fields.m_wstrDepthMin = get_text(1094);
+				fields.m_wstrDepthMax = get_text(1096);
+				fields.m_wstrChildName = get_text(1098);
+				fields.m_bChildCase = get_check(1099);
+				fields.m_bChildWhole = get_check(1101);
+				fields.m_bChildDiacritics = get_check(1100);
+				fields.m_wstrChildCountMin = get_text(1103);
+				fields.m_wstrChildCountMax = get_text(1105);
+				fields.m_wstrChildFileMin = get_text(1107);
+				fields.m_wstrChildFileMax = get_text(1109);
+				fields.m_wstrChildFolderMin = get_text(1111);
+				fields.m_wstrChildFolderMax = get_text(1113);
+				fields.m_wstrRunCountMin = get_text(1120);
+				fields.m_wstrRunCountMax = get_text(1122);
+				get_date(1036, &fields.m_DateModified, true);
+				get_date(1038, &fields.m_DateModified, false);
+				get_date(1041, &fields.m_DateCreated, true);
+				get_date(1043, &fields.m_DateCreated, false);
+				get_date(1046, &fields.m_DateAccessed, true);
+				get_date(1048, &fields.m_DateAccessed, false);
+				get_date(1051, &fields.m_DateRecentlyChanged, true);
+				get_date(1053, &fields.m_DateRecentlyChanged, false);
+				get_date(1124, &fields.m_DateRun, true);
+				get_date(1126, &fields.m_DateRun, false);
+				fields.m_bDupeName = get_check(1128);
+				fields.m_bDupeSize = get_check(1129);
+				fields.m_bDupeDateModified = get_check(1130);
+				fields.m_bDupeDateCreated = get_check(1131);
+				fields.m_bDupeDateAccessed = get_check(1132);
+				fields.m_bDupeAttributes = get_check(1133);
+				fields.m_wstrFileListFilename = get_text(1115);
+				fields.m_bFileListCase = get_check(1116);
+				fields.m_bFileListWhole = get_check(1118);
+				fields.m_bFileListDiacritics = get_check(1117);
+				fields.m_wstrFileListNames = get_text(1136);
+				fields.m_bFileListCase = get_check(1138) || fields.m_bFileListCase;
+				fields.m_bFileListDiacritics = get_check(1139) || fields.m_bFileListDiacritics;
+				fields.m_nTypeIndex = get_combo(1055);
+				if (ctx->m_pSettings) {
+					const std::wstring filter_name = get_text(1057);
+					if (!filter_name.empty()) {
+						for (const FilterEntry& filter : ctx->m_pSettings->filters) {
+							if (::_wcsicmp(filter.name.c_str(), filter_name.c_str()) == 0) {
+								fields.m_wstrFilterSearch = filter.search;
+								break;
+							}
+						}
+					}
+				}
+				fields.m_wstrAdditional = get_text(1141);
 				*ctx->m_pValue = ComposeAdvanced(fields);
 			}
 			::EndDialog(dlg, IDOK);
@@ -9761,7 +10049,7 @@ INT_PTR ShowConnectEtp(HWND parent, ConnectEtpValues* values)
 									 ConnectEtpProc, reinterpret_cast<LPARAM>(target));
 }
 
-INT_PTR ShowAdvancedSearch(HWND parent, std::wstring* search)
+INT_PTR ShowAdvancedSearch(HWND parent, std::wstring* search, const Settings* settings)
 {
 	if (!search) {
 		return IDCANCEL;
@@ -9782,6 +10070,7 @@ INT_PTR ShowAdvancedSearch(HWND parent, std::wstring* search)
 
 	AdvancedContext context;
 	context.m_pValue = search;
+	context.m_pSettings = settings;
 	const INT_PTR adv_rc =
 		::DialogBoxIndirectParamW(::GetModuleHandleW(nullptr), builder.GetTemplateData(), parent,
 								  AdvancedProc, reinterpret_cast<LPARAM>(&context));
@@ -11394,13 +11683,13 @@ int SelfTestDialogTemplates()
 		{
 			AdvancedFields f;
 			f.m_wstrLocated = L"C:\\Windows";
-			expect(L"loc", f, L"C:\\Windows\\ ");
+			expect(L"loc", f, L"parent:C:\\Windows ");
 		}
 		{
 			AdvancedFields f;
 			f.m_wstrLocated = L"C:\\Windows";
 			f.m_bIncludeSubfolders = true;
-			expect(L"parent", f, L"parent:C:\\Windows ");
+			expect(L"parent", f, L"path:C:\\Windows ");
 		}
 		{
 			AdvancedFields f;
@@ -11465,6 +11754,44 @@ int SelfTestDialogTemplates()
 			AdvancedFields f;
 			f.m_bAttributeArchive = true;
 			expect(L"attrib", f, L"attrib:A ");
+		}
+		{
+			AdvancedFields f;
+			f.m_bAttributeArchive = true;
+			f.m_bAttributeCompressed = true;
+			expect(L"attrib-multi", f, L"attrib:AC ");
+		}
+		{
+			AdvancedFields f;
+			f.m_DateModified.m_bMinEnabled = true;
+			f.m_DateModified.m_Min.wYear = 2020;
+			f.m_DateModified.m_Min.wMonth = 1;
+			f.m_DateModified.m_Min.wDay = 2;
+			f.m_DateModified.m_bMaxEnabled = true;
+			f.m_DateModified.m_Max.wYear = 2021;
+			f.m_DateModified.m_Max.wMonth = 3;
+			f.m_DateModified.m_Max.wDay = 4;
+			expect(L"date-range", f, L"dm:2020-01-02..2021-03-04 ");
+		}
+		{
+			AdvancedFields f;
+			f.m_wstrRunCountMin = L"2";
+			expect(L"runcount", f, L"runcount:>=2 ");
+		}
+		{
+			AdvancedFields f;
+			f.m_bDupeName = true;
+			expect(L"dupe", f, L"dupe: ");
+		}
+		{
+			AdvancedFields f;
+			f.m_wstrFileListNames = L"a|b";
+			expect(L"filelist", f, L"filelist:a|b ");
+		}
+		{
+			AdvancedFields f;
+			f.m_wstrFilterSearch = L"ext:mp3";
+			expect(L"filter", f, L"ext:mp3 ");
 		}
 	}
 
@@ -11705,7 +12032,7 @@ struct DefaultKey {
 	const wchar_t* m_pValue;
 };
 const DefaultKey kKeyboardDefaults[] = {
-	{40010, L"334"},	   {40014, L"335"},		  {40015, L""},			 {40011, L"343,27"},
+	{40010, L"334"},	   {40014, L"335"},		  {40015, L""},			 {40011, L"343"},
 	{40012, L"339"},	   {41007, L"9539"},	  {41008, L""},			 {41068, L""},
 	{41065, L""},		   {41004, L"8238"},	  {41005, L"9262"},		 {41050, L""},
 	{41000, L"8205"},	   {41057, L""},		  {41002, L""},			 {41048, L""},

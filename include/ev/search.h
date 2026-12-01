@@ -93,7 +93,7 @@ struct AttribConstraint {
 	bool impossible = false;
 };
 
-enum class NumericField { NameLength, Depth, Parents, RunCount, Frn, Fsi };
+enum class NumericField { NameLength, PathLength, Depth, Parents, RunCount, Frn, Fsi };
 
 struct NumericConstraint {
 	NumericField field = NumericField::NameLength;

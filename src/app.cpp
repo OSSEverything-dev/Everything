@@ -4075,7 +4075,15 @@ int Run(HINSTANCE instance, wchar_t* cmd_line, int show_cmd)
 	ui::Settings settings;
 
 	settings.instance_name = config.instance_name;
+	if (::GetFileAttributesW(ini_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+		// First run: write the built-in defaults to disk so Everything.ini
+		// exists, then load that file through the normal path below.
+		settings.ApplyDefaults();
+		settings.instance_name = config.instance_name;
+		settings.Save(ini_path);
+	}
 	settings.Load(ini_path);
+	settings.EnsureDataFiles(ini_path);
 	{
 		const std::wstring wstrLanguage = command_line.Value(core::SwitchId::Language);
 		if (!wstrLanguage.empty()) {
@@ -4417,7 +4425,10 @@ int Run(HINSTANCE instance, wchar_t* cmd_line, int show_cmd)
 		window.SetOpenFileListPath(wstrFileListPath);
 	}
 	window.SetIndexBuiltFlag(&g_ui_refresh_allowed);
-	window.SetQuitOnClose(true);
+	// With "Run in background" (and a tray icon to restore the window from),
+	// closing the search window hides it instead of exiting the process.
+	const bool hide_on_close = settings.run_in_background && settings.show_tray_icon;
+	window.SetQuitOnClose(!hide_on_close);
 
 	// Show the main window before prompting for privileges, matching Everything:
 	// the window is created first and the admin dialog is its modal owner.

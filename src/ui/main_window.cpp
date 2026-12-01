@@ -19,6 +19,7 @@
 namespace ev::ui {
 
 constexpr UINT_PTR kIdtRefreshCoalesce = 6;
+constexpr UINT_PTR kIdtMarquee = 7;
 static ULONGLONG g_ullLastSourceRefreshMs = 0;
 static bool g_bRefreshTimerActive = false;
 static void UiTrace(const char* msg);
@@ -302,10 +303,10 @@ CommandHost g_CommandHost;
 constexpr int kCmdFocusSearch = 40500;
 constexpr int kCmdSearchHistoryBase = IDM_HISTORY_BASE;
 
-constexpr int kListStyle =
-	WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP | LVS_OWNERDATA;
+constexpr int kListStyle = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN |
+						   WS_TABSTOP | LVS_OWNERDATA | LVS_SHOWSELALWAYS;
 
-constexpr DWORD kListExStyle = LVS_EX_DOUBLEBUFFER;
+constexpr DWORD kListExStyle = LVS_EX_DOUBLEBUFFER | LVS_EX_FULLROWSELECT;
 
 constexpr DWORD kToolbarStyle = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
 constexpr DWORD kEditStyle = kToolbarStyle | WS_TABSTOP | ES_AUTOHSCROLL;
@@ -2003,6 +2004,120 @@ LRESULT CALLBACK MainWindow::HeaderSubclassProc(HWND hwnd, UINT msg, WPARAM wpar
 	return ::DefSubclassProc(hwnd, msg, wparam, lparam);
 }
 
+LRESULT CALLBACK MainWindow::ListSubclassProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
+											  UINT_PTR, DWORD_PTR ref)
+{
+	auto* self = reinterpret_cast<MainWindow*>(ref);
+	if (!self) return ::DefSubclassProc(hwnd, msg, wparam, lparam);
+
+	if (msg == WM_LBUTTONDOWN) {
+		self->m_bMarqueeActive = false;
+		self->m_bMarqueeMoved = false;
+		self->m_bMarqueeSelectionStarted = false;
+		self->m_bToggleClick = false;
+		self->m_vecMarqueeRows.clear();
+		POINT pt{static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))};
+		RECT client{};
+		::GetClientRect(hwnd, &client);
+		const bool details = ::SendMessageW(hwnd, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS;
+		const bool plain_click = (wparam & (MK_CONTROL | MK_SHIFT)) == 0;
+		if (details && (wparam & MK_LBUTTON) != 0 && ::PtInRect(&client, pt)) {
+			// Start tracking on every left press. The list runs its own modal
+			// marquee loop, so a timer (not mouse messages) follows the drag.
+			self->m_bMarqueeActive = true;
+			self->m_bMarqueeAdd = (wparam & MK_CONTROL) != 0;
+			self->m_ptMarqueeStart = pt;
+			self->m_ptMarqueeCurrent = pt;
+			::SetTimer(self->m_hWnd, kIdtMarquee, 25, nullptr);
+
+			// Clicking an already-selected row toggles it off. The press and
+			// release are swallowed so the list does not collapse the rest of
+			// the selection; a double click still reaches the list normally.
+			if (plain_click) {
+				LVHITTESTINFO hit{};
+				hit.pt = pt;
+				ListView_HitTest(hwnd, &hit);
+				if (hit.iItem >= 0 &&
+					(ListView_GetItemState(hwnd, hit.iItem, LVIS_SELECTED) &
+					 LVIS_SELECTED) != 0) {
+					self->m_bToggleClick = true;
+					self->m_nToggleItem = hit.iItem;
+					::SetFocus(hwnd);
+					return 0;
+				}
+			}
+		}
+	} else if (msg == WM_LBUTTONUP) {
+		if (self->m_bToggleClick) {
+			const int item = self->m_nToggleItem;
+			const bool dragged = self->m_bMarqueeMoved;
+			self->m_bToggleClick = false;
+			self->m_nToggleItem = -1;
+			if (!dragged && item >= 0) {
+				ListView_SetItemState(hwnd, item, 0, LVIS_SELECTED);
+				ListView_SetItemState(hwnd, item, LVIS_FOCUSED, LVIS_FOCUSED);
+				self->UpdatePreviewPane();
+				self->UpdateStatusBar();
+			}
+			return 0;
+		}
+	} else if (msg == WM_NCDESTROY) {
+		::RemoveWindowSubclass(hwnd, &MainWindow::ListSubclassProc, 1);
+	}
+	return ::DefSubclassProc(hwnd, msg, wparam, lparam);
+}
+
+void MainWindow::SelectRowsInRect(const RECT& rect, bool add)
+{
+	if (!m_hListView || !::IsWindow(m_hListView)) return;
+	RECT sel = rect;
+	if (sel.right <= sel.left) sel.right = sel.left + 1;
+	if (sel.bottom <= sel.top) sel.bottom = sel.top + 1;
+
+	std::vector<int> rows;
+	const int count = ListView_GetItemCount(m_hListView);
+	const int top = ListView_GetTopIndex(m_hListView);
+	for (int i = top; i < count; ++i) {
+		RECT item_rect{};
+		if (!ListView_GetItemRect(m_hListView, i, &item_rect, LVIR_BOUNDS)) break;
+		if (item_rect.top > sel.bottom) break;
+		if (item_rect.bottom <= sel.top) continue;
+		rows.push_back(i);
+	}
+
+	const bool changed = rows != m_vecMarqueeRows;
+	m_bBulkSelection = true;
+	if (!add) {
+		if (!m_bMarqueeSelectionStarted) {
+			// Clear the previous selection once at the start of the drag; after
+			// that only rows entering/leaving the range are changed.
+			ListView_SetItemState(m_hListView, -1, 0, LVIS_SELECTED);
+			m_bMarqueeSelectionStarted = true;
+		}
+		for (int old_row : m_vecMarqueeRows) {
+			if (std::find(rows.begin(), rows.end(), old_row) == rows.end()) {
+				ListView_SetItemState(m_hListView, old_row, 0, LVIS_SELECTED);
+			}
+		}
+	}
+	for (int row : rows) {
+		ListView_SetItemState(m_hListView, row, LVIS_SELECTED, LVIS_SELECTED);
+	}
+	if (!rows.empty()) {
+		ListView_SetItemState(m_hListView, rows.front(), LVIS_FOCUSED, LVIS_FOCUSED);
+	}
+	m_vecMarqueeRows = rows;
+	m_bBulkSelection = false;
+	if (changed) {
+		// The list's own drag loop can defer selection repaints until the drag
+		// ends; repaint now so the rows under the marquee highlight live.
+		::InvalidateRect(m_hListView, nullptr, FALSE);
+		::UpdateWindow(m_hListView);
+		UpdatePreviewPane();
+		UpdateStatusBar();
+	}
+}
+
 LRESULT CALLBACK MainWindow::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
 	MainWindow* self = reinterpret_cast<MainWindow*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
@@ -2308,6 +2423,8 @@ void MainWindow::BuildChildControls()
 		LoadColumnState();
 		InitializeShellIcons();
 		ApplyViewMode();
+		::SetWindowSubclass(m_hListView, &MainWindow::ListSubclassProc, 1,
+							reinterpret_cast<DWORD_PTR>(this));
 
 		if (HWND header = ListView_GetHeader(m_hListView)) {
 			::SetWindowLongW(header, GWL_ID, IDC_HEADER);
@@ -3260,7 +3377,7 @@ void MainWindow::OnCommand(int id, int code, HWND control)
 		return;
 	case IDM_SEARCH_ADVANCED: {
 		std::wstring search = m_wstrCurrentSearch;
-		if (ShowAdvancedSearch(m_hWnd, &search) == IDOK) {
+		if (ShowAdvancedSearch(m_hWnd, &search, &m_Settings) == IDOK) {
 			SetSearchText(search.c_str(), true);
 		}
 		return;
@@ -3485,7 +3602,9 @@ void MainWindow::OnCommand(int id, int code, HWND control)
 		return;
 
 	case IDM_FILE_CLOSE:
-		::DestroyWindow(m_hWnd);
+		// Route through WM_CLOSE so "close" hides to the tray when the app is
+		// running in the background instead of destroying the window.
+		::PostMessageW(m_hWnd, WM_CLOSE, 0, 0);
 		return;
 	case IDM_FILE_CLOSE_FILE_LIST:
 
@@ -3684,6 +3803,11 @@ bool MainWindow::OnNotify(NMHDR* header)
 	case LVN_COLUMNCLICK:
 		OnColumnClick(reinterpret_cast<NMLISTVIEW*>(header)->iSubItem);
 		return true;
+	case LVN_BEGINDRAG:
+		// Dragging starts a row-range selection (the timer in
+		// ListSubclassProc tracks it); cancel the list's built-in OLE drag so
+		// the selection is painted while the mouse is still down.
+		return true;
 	case LVN_ITEMCHANGED: {
 		OnItemChanged(reinterpret_cast<NMLISTVIEW*>(header));
 
@@ -3702,13 +3826,22 @@ bool MainWindow::OnNotify(NMHDR* header)
 		}
 		break;
 	case NM_DBLCLK:
+		// A toggle click may have deselected the row just before the second
+		// click; make sure the focused row is selected before opening it.
+		if (m_hListView) {
+			const int focused =
+				ListView_GetNextItem(m_hListView, -1, LVNI_FOCUSED);
+			if (focused >= 0) {
+				ListView_SetItemState(m_hListView, focused, LVIS_SELECTED, LVIS_SELECTED);
+			}
+		}
 		DoOpenSelection();
 		return true;
 	case NM_RETURN:
 		DoOpenSelection();
 		return true;
 	case LVN_ODSTATECHANGED:
-		UpdateStatusBar();
+		if (!m_bBulkSelection) UpdateStatusBar();
 		return true;
 	default:
 		break;
@@ -4122,6 +4255,7 @@ void MainWindow::OnColumnClick(int column)
 
 void MainWindow::OnItemChanged(NMLISTVIEW* item)
 {
+	if (m_bBulkSelection) return;
 	UpdatePreviewPane();
 	if (!item) {
 		return;
@@ -4142,6 +4276,45 @@ void MainWindow::OnTimer(UINT_PTR timer_id)
 			ExecuteSearch();
 		}
 		break;
+	case kIdtMarquee: {
+		if (!m_bMarqueeActive || !m_hListView || !::IsWindow(m_hListView)) {
+			::KillTimer(m_hWnd, kIdtMarquee);
+			m_bMarqueeActive = false;
+			break;
+		}
+		POINT pt{};
+		::GetCursorPos(&pt);
+		::ScreenToClient(m_hListView, &pt);
+		m_ptMarqueeCurrent = pt;
+		const int dx = m_ptMarqueeCurrent.x > m_ptMarqueeStart.x
+						   ? m_ptMarqueeCurrent.x - m_ptMarqueeStart.x
+						   : m_ptMarqueeStart.x - m_ptMarqueeCurrent.x;
+		const int dy = m_ptMarqueeCurrent.y > m_ptMarqueeStart.y
+						   ? m_ptMarqueeCurrent.y - m_ptMarqueeStart.y
+						   : m_ptMarqueeStart.y - m_ptMarqueeCurrent.y;
+		if (dx >= ::GetSystemMetrics(SM_CXDRAG) || dy >= ::GetSystemMetrics(SM_CYDRAG)) {
+			m_bMarqueeMoved = true;
+		}
+		if (m_bMarqueeMoved) {
+			RECT sel{};
+			sel.left = std::min(m_ptMarqueeStart.x, m_ptMarqueeCurrent.x);
+			sel.top = std::min(m_ptMarqueeStart.y, m_ptMarqueeCurrent.y);
+			sel.right = std::max(m_ptMarqueeStart.x, m_ptMarqueeCurrent.x);
+			sel.bottom = std::max(m_ptMarqueeStart.y, m_ptMarqueeCurrent.y);
+			// Update while the button is still down so the rows under the
+			// marquee are highlighted as the mouse moves.
+			SelectRowsInRect(sel, m_bMarqueeAdd);
+		}
+		if ((::GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
+			::KillTimer(m_hWnd, kIdtMarquee);
+			m_bMarqueeActive = false;
+			m_bMarqueeMoved = false;
+			m_bMarqueeAdd = false;
+			m_vecMarqueeRows.clear();
+			m_bMarqueeSelectionStarted = false;
+		}
+		break;
+	}
 	case IDT_STATUS_REFRESH:
 		UpdateStatusBar();
 		break;

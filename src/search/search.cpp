@@ -238,6 +238,22 @@ void AddDupeFixture(FileIndex& index)
 	index.Finalize();
 }
 
+void AddSpacedPathFixture(FileIndex& index)
+{
+	FileEntry file;
+	file.name = L"tool.exe";
+	file.path = L"C:\\Program Files\\App";
+	file.size = 1;
+	index.Add(file);
+
+	FileEntry root;
+	root.name = L"C:";
+	root.path = L"";
+	root.is_folder = true;
+	index.Add(root);
+	index.Finalize();
+}
+
 void AddDateFixture(FileIndex& index)
 {
 	const int64_t today = LocalTodayNoon();
@@ -2323,6 +2339,19 @@ int SelfTest()
 	ctx.Check(demo.FindByFullPath(L"c:\\demo\\dir_03\\FILE_003.LOG") != nullptr,
 			  "FindByFullPath is case-insensitive");
 
+	{
+		FileIndex spaced;
+		AddSpacedPathFixture(spaced);
+		ctx.Check(spaced.size() == 2, "spaced fixture has 2 entries");
+		CheckQuery(ctx, spaced, L"path:\"C:\\Program Files\"", 1);
+		CheckQuery(ctx, spaced, L"parent:\"C:\\Program Files\\App\"", 1);
+		CheckQuery(ctx, spaced, L"root:", 1);
+		CheckQuery(ctx, spaced, L"wfn:C:", 1);
+		CheckQuery(ctx, spaced, L"!root:", 1);
+		CheckQuery(ctx, spaced, L"len:8", 1);
+		CheckQuery(ctx, spaced, L"pathlen:>=20", 1);
+		CheckQuery(ctx, spaced, L"pathlen:3..5", 0);
+	}
 	TestParserAndMatcher(ctx, demo);
 	TestConstraintsAndDupes(ctx);
 	TestParity(ctx, demo);

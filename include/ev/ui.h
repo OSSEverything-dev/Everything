@@ -528,7 +528,7 @@ struct Settings {
 	int language = 0;
 	std::wstring window_title_format;
 
-	bool full_row_select = false;
+	bool full_row_select = true;
 	bool alternate_row = false;
 	bool double_buffer = true;
 	bool show_mouseover = false;
@@ -649,6 +649,9 @@ struct Settings {
 	bool SaveBookmarksCsv(const std::wstring& ini_path) const;
 	bool SaveFiltersCsv(const std::wstring& ini_path) const;
 	bool SaveRunHistoryCsv(const std::wstring& ini_path);
+	// Creates the data files referenced next to the ini (Bookmarks, Filters,
+	// Search History, Run History) when they do not exist yet.
+	bool EnsureDataFiles(const std::wstring& ini_path);
 	std::vector<std::wstring> search_history;
 
 	std::unordered_map<std::wstring, std::pair<uint32_t, uint64_t>> search_history_meta;
@@ -914,6 +917,19 @@ class MainWindow {
 	friend class TrayIcon;
 	static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
 	static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
+	static LRESULT CALLBACK ListSubclassProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
+											 UINT_PTR id, DWORD_PTR ref_data);
+	void SelectRowsInRect(const RECT& rect, bool add);
+	bool m_bMarqueeActive = false;
+	bool m_bMarqueeAdd = false;
+	bool m_bMarqueeMoved = false;
+	bool m_bMarqueeSelectionStarted = false;
+	bool m_bBulkSelection = false;
+	bool m_bToggleClick = false;
+	int m_nToggleItem = -1;
+	std::vector<int> m_vecMarqueeRows;
+	POINT m_ptMarqueeStart{};
+	POINT m_ptMarqueeCurrent{};
 	LRESULT HandleMessage(UINT msg, WPARAM wparam, LPARAM lparam);
 	bool HandleListContextMenu(WPARAM wparam, LPARAM lparam);
 
@@ -1103,7 +1119,8 @@ bool ShowFileListEditor(HWND owner);
 
 void NotifyFileListChanged(const std::wstring& path);
 
-INT_PTR ShowAdvancedSearch(HWND parent, std::wstring* search);
+INT_PTR ShowAdvancedSearch(HWND parent, std::wstring* search,
+						   const Settings* settings = nullptr);
 
 struct ConnectEtpValues {
 	std::wstring host;

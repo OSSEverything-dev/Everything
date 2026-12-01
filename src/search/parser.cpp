@@ -1470,6 +1470,7 @@ Modifier Classify(const Token& t)
 										   L"dateaccessed",
 										   L"recentchange",
 										   L"len",
+										   L"pathlen",
 										   L"depth",
 										   L"parents",
 										   L"runcount",
@@ -2142,12 +2143,11 @@ bool ApplyModifier(Token& token, const Modifier& m, bool negated, Query& q, wstr
 			c.text = ev::core::Trim(m.m_wstrValue);
 		} else if (m.m_wstrName == L"root") {
 			c.field = StructField::Root;
-			c.impossible = true;
 		} else if (m.m_wstrName == L"shell") {
 			c.field = StructField::Shell;
 			c.impossible = true;
 		}
-		if (!c.impossible && c.text.empty()) {
+		if (!c.impossible && c.field != StructField::Root && c.text.empty()) {
 			c.impossible = true;
 		}
 		q.struct_constraints.push_back(std::move(c));
@@ -2363,6 +2363,7 @@ bool ApplyModifier(Token& token, const Modifier& m, bool negated, Query& q, wstr
 		return true;
 	}
 	if (m.m_wstrName == L"len"
+		|| m.m_wstrName == L"pathlen"
 		|| m.m_wstrName == L"depth"
 		|| m.m_wstrName == L"parents"
 		|| m.m_wstrName == L"runcount"
@@ -2371,6 +2372,7 @@ bool ApplyModifier(Token& token, const Modifier& m, bool negated, Query& q, wstr
 	{
 		NumericConstraint c;
 		c.field = m.m_wstrName == L"len"	   ? NumericField::NameLength
+				  : m.m_wstrName == L"pathlen" ? NumericField::PathLength
 				  : m.m_wstrName == L"depth"   ? NumericField::Depth
 				  : m.m_wstrName == L"parents" ? NumericField::Parents
 				  : m.m_wstrName == L"frn"	   ? NumericField::Frn

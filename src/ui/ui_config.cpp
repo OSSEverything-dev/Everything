@@ -2121,6 +2121,67 @@ bool Settings::SaveRunHistoryCsv(const std::wstring& ini_path)
 	return ok;
 }
 
+bool Settings::EnsureDataFiles(const std::wstring& ini_path)
+{
+	const size_t slash = ini_path.find_last_of(L"\\/");
+	const std::wstring dir =
+		slash == std::wstring::npos ? std::wstring() : ini_path.substr(0, slash);
+	const std::wstring instance =
+		!instance_name.empty() ? instance_name : CsvInstanceName(ini_path);
+	const auto missing = [](const std::wstring& path) {
+		return ::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
+	};
+
+	bool ok = true;
+	if (missing(CsvPath(dir, L"Bookmarks", instance))) {
+		ok = SaveBookmarksCsv(ini_path) && ok;
+	}
+	if (missing(CsvPath(dir, L"Filters", instance))) {
+		ok = SaveFiltersCsv(ini_path) && ok;
+	}
+
+	const std::wstring history_path = CsvPath(dir, L"Search History", instance);
+	if (missing(history_path)) {
+		std::vector<std::vector<std::wstring>> rows;
+		rows.reserve(search_history.size());
+		for (const auto& entry : search_history) {
+			std::wstring key = entry;
+			for (wchar_t& ch : key) {
+				ch = static_cast<wchar_t>(::towlower(static_cast<wint_t>(ch)));
+			}
+			uint32_t count = 0;
+			uint64_t date = 0;
+			const auto it = search_history_meta.find(key);
+			if (it != search_history_meta.end()) {
+				count = it->second.first;
+				date = it->second.second;
+			}
+			rows.push_back({entry, std::to_wstring(count), std::to_wstring(date)});
+		}
+		const std::vector<std::wstring> header = {L"Search", L"Search Count",
+												  L"Last Search Date"};
+		const std::vector<int> quote_mode = {1, 0, 0};
+		ok = WriteCsvCompatAtomic(history_path, header, rows, quote_mode) && ok;
+	}
+
+	if (run_history_enabled) {
+		const std::wstring run_path = CsvPath(dir, L"Run History", instance);
+		if (missing(run_path)) {
+			std::vector<std::vector<std::wstring>> rows;
+			rows.reserve(run_history.size());
+			for (const auto& entry : run_history) {
+				rows.push_back({entry.first, std::to_wstring(entry.second.first),
+								std::to_wstring(entry.second.second)});
+			}
+			const std::vector<std::wstring> header = {L"Filename", L"Run Count",
+													  L"Last Run Date"};
+			const std::vector<int> quote_mode = {1, 0, 0};
+			ok = WriteCsvCompatAtomic(run_path, header, rows, quote_mode) && ok;
+		}
+	}
+	return ok;
+}
+
 void IniSetString(const std::wstring& refPath, const wchar_t* lpcwszKey,
 				  const std::wstring& refValue)
 {
